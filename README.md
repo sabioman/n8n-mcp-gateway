@@ -8,6 +8,13 @@ This repo shows the pattern I use instead: an **MCP server built in n8n** that e
 validated tools. The agent sees the tools. It never sees the credentials, and it can't do anything
 the tools don't allow.
 
+The gateway does three jobs at once:
+
+1. **It limits what the agent can do.** Each profile gets only the tools it should have.
+2. **It limits what the agent can see.** Highly confidential data is filtered out before it reaches the LLM.
+3. **It records everything the agent took.** Every call, its input and the exact data returned stay in the
+   n8n execution log, inside an environment the company controls.
+
 > I run this pattern in production for my own agent workspace (project tracking, meeting notes)
 > and use it as the base for small-company integrations. This repo is a clean demo with fictional data.
 
@@ -15,11 +22,12 @@ the tools don't allow.
 flowchart LR
     A["AI agent<br/>(Claude, ChatGPT, bot)"] -- "MCP over HTTPS<br/>Bearer or OAuth2" --> D
     subgraph n8n
-      D["Door workflow<br/>MCP Server Trigger<br/>5 tools, nothing else"] -- "op + fields" --> B
-      B["Body workflow<br/>validate → read / write → respond"]
+      D["Door per profile<br/>MCP Server Trigger<br/>only that profile's tools"] -- "op + fields" --> B
+      B["Body workflow<br/>validate → read / write → mask → respond"]
     end
     B -- "n8n credentials<br/>(never shown to the agent)" --> S[("Company system<br/>ERP · DB · Sheets")]
     B -. "drafts only" .-> H["Person approves<br/>emails, payments"]
+    B -. "every call logged" .-> L[("n8n execution log<br/>in-house")]
 ```
 
 ## What the agent can do
@@ -34,6 +42,49 @@ flowchart LR
 
 What it **can't** do: send anything, delete anything, run free SQL, call a free URL, or call a tool that is not on the list.
 
+## Access by profile, data filters and observability
+
+The same pattern works when agents act for different work or personal accounts: project tracking, daily
+operations, back office. Each case has its own risk, so the gateway applies three controls.
+
+### 1. Tool filter by profile
+
+Not every agent should see every tool. High-risk tools (write to finance, change records, anything that touches
+customers) are closed for profiles that don't need them.
+
+| Profile | Example tools | Closed |
+|---|---|---|
+| Read-only assistant | `find_customer`, `get_order` | every write tool |
+| Operations agent | reads + `create_task` | `draft_email`, finance tools |
+| Back-office agent | reads + `create_task` + `draft_email` | nothing that sends or deletes |
+
+How: one door workflow per profile (its own MCP path and its own token or OAuth client), each exposing only that
+profile's tools. The body also receives the profile and checks it against an allow-list, so a door that is wired
+wrong still can't run a closed operation. Revoking a profile = deactivating its door or rotating its token.
+The demo ships one door with all 5 tools; [Adapting it](#adapting-it) shows how to add profiles.
+
+### 2. Confidential data filter
+
+The LLM gets only what the task needs. The body removes or masks fields before they leave n8n:
+contact data, IDs of real people, salaries, bank details, health data, internal notes. Rules live in one place
+(the read node and a redaction step before *Respond*), so they apply to every tool and every agent the same way.
+The demo masks emails (`p***@bluefern.example`) and returns only the fields each tool needs.
+
+### 3. Internal observability
+
+n8n runs in an environment the company or entity controls (self-hosted, its own server and database).
+Every tool call is an execution with timestamp, tool, input and the exact output sent back to the agent.
+LLM calls made inside n8n are logged the same way. So the team can answer:
+
+- Which agent or harness called which tool, when, and how often?
+- **What information did it take out?** The output of each execution is the exact data that left for the LLM.
+- Which calls failed or were rejected, and why?
+
+All of this analytics stays inside and is handled privately. No third-party observability service sees the data.
+
+**Result:** the agent harness can do less (tool filter), see less (data filter), and everything it does and takes
+is on record (execution log), while the credentials never leave n8n.
+
 ## The rules behind it
 
 1. **Small tools, one action each.** Reads and writes are separate tools and separate code paths.
@@ -44,8 +95,9 @@ What it **can't** do: send anything, delete anything, run free SQL, call a free 
 6. **Nothing leaves the company without a person.** Emails, WhatsApp messages and payments are drafts that a human approves.
 7. **No delete.**
 8. **Secrets stay in n8n.** The agent holds one token for the door. The ERP or database credentials live in n8n's encrypted credential store.
-9. **Every call is logged.** Each tool call is an n8n execution with its input and output: a free audit trail.
-10. **One n8n instance per company.** Data from two clients never shares a server.
+9. **Every call is logged.** Each tool call is an n8n execution with its input and output: a free audit trail that stays in-house.
+10. **One door per profile.** High-risk tools are closed for profiles that don't need them.
+11. **One n8n instance per company.** Data from two clients never shares a server.
 
 ## How it is built
 
@@ -126,6 +178,8 @@ scripts/
 
 - **New tool:** add an `op` to the closed list and its required fields in *Validate input*, handle it in *Read tools* or *Write tools*, and add one tool node on the door with a clear description.
 - **Real data:** replace *Data source (demo)*. Keep reads narrow (filter in the query, not in the agent).
+- **Profiles:** copy the door workflow, keep only the tools for that profile, give it its own path and credential, and add a `profile` field that the body checks against an allow-list.
+- **Redaction:** add a Code node before *Respond* with the patterns or field names that must never reach the LLM.
 - **Approvals:** send drafts to Telegram, Slack or email with approve / reject buttons. The approval flow, not the agent, does the real send.
 
 ## License
