@@ -1,0 +1,363 @@
+{
+  "name": "MCP gateway – body (tools logic)",
+  "nodes": [
+    {
+      "id": "db780b6f-e536-5eea-9b05-3b75a47253f8",
+      "name": "When a tool is called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "op",
+              "type": "any"
+            },
+            {
+              "name": "query",
+              "type": "any"
+            },
+            {
+              "name": "customer_id",
+              "type": "any"
+            },
+            {
+              "name": "order_id",
+              "type": "any"
+            },
+            {
+              "name": "min_days",
+              "type": "any"
+            },
+            {
+              "name": "title",
+              "type": "any"
+            },
+            {
+              "name": "details",
+              "type": "any"
+            },
+            {
+              "name": "subject",
+              "type": "any"
+            },
+            {
+              "name": "body",
+              "type": "any"
+            },
+            {
+              "name": "dry_run",
+              "type": "any"
+            },
+            {
+              "name": "agent",
+              "type": "any"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "20940b02-eaca-5b03-88ff-be714afc541d",
+      "name": "Validate input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Gate 1: validate every call before it touches data.\n// The agent can only call the tools the gateway defines, but we still check\n// the operation and every field here. Never trust model-generated input.\nconst i = $input.first().json;\nconst s = (v, max = 200) => (v === undefined || v === null ? '' : String(v).trim()).slice(0, max + 1);\n\n// Closed list of operations. 'read' and 'write' are routed to different nodes.\nconst OPS = {\n  find_customer: 'read',\n  get_order: 'read',\n  list_overdue_invoices: 'read',\n  create_task: 'write',\n  draft_email: 'write',\n};\nconst REQUIRED = {\n  find_customer: ['query'],\n  get_order: ['order_id'],\n  list_overdue_invoices: [],\n  create_task: ['title'],\n  draft_email: ['customer_id', 'subject', 'body'],\n};\n\nconst op = s(i.op);\nconst input = {\n  query: s(i.query, 100),\n  customer_id: s(i.customer_id).toUpperCase(),\n  order_id: s(i.order_id).toUpperCase(),\n  min_days: i.min_days === undefined || i.min_days === '' ? 0 : Number(i.min_days),\n  title: s(i.title, 120),\n  details: s(i.details, 1000),\n  subject: s(i.subject, 150),\n  body: s(i.body, 2000),\n  dry_run: i.dry_run === true || i.dry_run === 'true',\n  agent: s(i.agent, 40) || 'unknown-agent',\n};\n\nconst errors = [];\nif (!OPS[op]) errors.push(`Unknown operation \"${op}\".`);\nfor (const f of REQUIRED[op] || []) if (!input[f]) errors.push(`Missing \"${f}\".`);\nif (input.order_id && !/^O-\\d{4}$/.test(input.order_id)) errors.push('\"order_id\" must look like O-1001.');\nif (input.customer_id && !/^C-\\d{3}$/.test(input.customer_id)) errors.push('\"customer_id\" must look like C-001.');\nif (!Number.isInteger(input.min_days) || input.min_days < 0 || input.min_days > 365) errors.push('\"min_days\" must be a whole number from 0 to 365.');\nif (input.query.length > 100) errors.push('\"query\" is too long (max 100).');\nif (input.title.length > 120) errors.push('\"title\" is too long (max 120).');\nif (input.subject.length > 150) errors.push('\"subject\" is too long (max 150).');\nif (input.body.length > 2000) errors.push('\"body\" is too long (max 2000).');\n\nreturn [{ json: { op, kind: OPS[op] || '', valid: errors.length === 0, errors, input, at: new Date().toISOString() } }];\n"
+      }
+    },
+    {
+      "id": "567594ce-715b-530d-9d23-266db9112459",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "f91ae675-4f15-55d9-88ab-8398be5af09e",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "02c70b12-48e9-5da3-9b57-163412c8f73a",
+      "name": "Data source (demo)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Demo data source. REPLACE THIS NODE with your real system\n// (HTTP Request to an ERP, Postgres, Google Sheets...). Keep the same output shape.\n// The credentials for that system live in n8n, never in the agent.\n// All records below are fictional.\nconst day = 24 * 60 * 60 * 1000;\nconst ago = n => new Date(Date.now() - n * day).toISOString().slice(0, 10);\n\nconst customers = [\n  { id: 'C-001', name: 'Northwind Cafe', email: 'orders@northwind.example', city: 'Valparaiso', segment: 'Retail' },\n  { id: 'C-002', name: 'Blue Fern Hotel', email: 'purchasing@bluefern.example', city: 'Santiago', segment: 'Hospitality' },\n  { id: 'C-003', name: 'Andes Bakery', email: 'hello@andesbakery.example', city: 'Rancagua', segment: 'Retail' },\n  { id: 'C-004', name: 'Pacific Health Club', email: 'admin@pacifichealth.example', city: 'Vina del Mar', segment: 'Services' },\n  { id: 'C-005', name: 'Lumen Coworking', email: 'ops@lumen.example', city: 'Santiago', segment: 'Services' },\n];\nconst orders = [\n  { id: 'O-1001', customer_id: 'C-001', date: ago(12), status: 'delivered', items: 3, total: 182.4 },\n  { id: 'O-1002', customer_id: 'C-002', date: ago(5), status: 'in_transit', items: 12, total: 1240.0 },\n  { id: 'O-1003', customer_id: 'C-003', date: ago(2), status: 'preparing', items: 4, total: 96.5 },\n  { id: 'O-1004', customer_id: 'C-002', date: ago(40), status: 'delivered', items: 8, total: 760.0 },\n  { id: 'O-1005', customer_id: 'C-005', date: ago(1), status: 'on_hold', items: 2, total: 310.0, note: 'Waiting for payment' },\n];\nconst invoices = [\n  { id: 'F-501', customer_id: 'C-002', order_id: 'O-1004', due: ago(25), amount: 760.0, status: 'open' },\n  { id: 'F-502', customer_id: 'C-001', order_id: 'O-1001', due: ago(-18), amount: 182.4, status: 'open' },\n  { id: 'F-503', customer_id: 'C-004', order_id: null, due: ago(48), amount: 420.0, status: 'open' },\n  { id: 'F-504', customer_id: 'C-005', order_id: 'O-1005', due: ago(3), amount: 310.0, status: 'open' },\n  { id: 'F-505', customer_id: 'C-003', order_id: null, due: ago(60), amount: 75.0, status: 'paid' },\n];\n\nreturn [{ json: { ...$input.first().json, data: { customers, orders, invoices } } }];\n"
+      }
+    },
+    {
+      "id": "db95f272-9364-5fa8-80be-1e93ad586807",
+      "name": "Read or write?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "1976ab94-58b3-5083-8e62-6dbcd8973ecc",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "read",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "read"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "bb20c726-7398-514b-9474-851b5df831fc",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "write",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "write"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a600498c-08be-5097-8fe1-6b2d479b6823",
+      "name": "Read tools",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Read tools. Return only the fields the agent needs (data minimization).\nconst { op, input, data } = $input.first().json;\nconst { customers, orders, invoices } = data;\nconst byId = id => customers.find(c => c.id === id);\n// Mask contact data: the agent sees enough to recognize it, not to export it.\nconst mask = e => e.replace(/^(.).*(@.*)$/, '$1***$2');\nconst today = Date.now();\nconst days = d => Math.floor((today - new Date(d).getTime()) / 86400000);\n\nlet result, error = '';\nswitch (op) {\n  case 'find_customer': {\n    const q = input.query.toLowerCase();\n    const hits = customers\n      .filter(c => [c.id, c.name, c.city, c.segment].join(' ').toLowerCase().includes(q))\n      .slice(0, 5)\n      .map(c => ({ id: c.id, name: c.name, city: c.city, segment: c.segment, email: mask(c.email) }));\n    result = hits.length ? hits : `No customer matches \"${input.query}\".`;\n    break;\n  }\n  case 'get_order': {\n    const o = orders.find(o => o.id === input.order_id);\n    if (!o) { error = `Order ${input.order_id} does not exist.`; break; }\n    result = { ...o, customer: byId(o.customer_id)?.name };\n    break;\n  }\n  case 'list_overdue_invoices': {\n    result = invoices\n      .filter(f => f.status === 'open' && days(f.due) > input.min_days)\n      .map(f => ({ id: f.id, customer_id: f.customer_id, customer: byId(f.customer_id)?.name, amount: f.amount, days_overdue: days(f.due) }))\n      .sort((a, b) => b.days_overdue - a.days_overdue);\n    if (!result.length) result = 'No overdue invoices.';\n    break;\n  }\n}\nreturn [{ json: { op, kind: 'read', ok: !error, error, result } }];\n"
+      }
+    },
+    {
+      "id": "f15b8773-a63b-5039-a77a-aba4d29a5f3d",
+      "name": "Write tools (dry run, drafts only)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Write tools. Two safety rules:\n// 1) dry_run=true returns what WOULD change and writes nothing.\n// 2) Nothing leaves the company from here. draft_email stores a draft that a\n//    person approves; this gateway has no \"send\" and no \"delete\" tool.\n// Demo store: workflow static data (persists between production runs).\n// Replace with your own table (Data Table, Postgres, a Git repo...).\nconst { op, input, data } = $input.first().json;\nconst store = $getWorkflowStaticData('global');\nstore.tasks = store.tasks || [];\nstore.drafts = store.drafts || [];\nconst MAX = 100; // keep the demo store small\n\nlet result, error = '', record;\nswitch (op) {\n  case 'create_task': {\n    record = { id: `T-${String(store.tasks.length + 1).padStart(3, '0')}`, title: input.title, details: input.details, status: 'open', created_by: input.agent, created_at: new Date().toISOString() };\n    if (input.dry_run) { result = { would_create: record }; break; }\n    store.tasks.push(record); store.tasks = store.tasks.slice(-MAX);\n    result = { created: record };\n    break;\n  }\n  case 'draft_email': {\n    const c = data.customers.find(c => c.id === input.customer_id);\n    if (!c) { error = `Customer ${input.customer_id} does not exist.`; break; }\n    record = { id: `D-${String(store.drafts.length + 1).padStart(3, '0')}`, to: c.name, customer_id: c.id, subject: input.subject, body: input.body, status: 'pending_approval', created_by: input.agent, created_at: new Date().toISOString() };\n    if (input.dry_run) { result = { would_create: record }; break; }\n    store.drafts.push(record); store.drafts = store.drafts.slice(-MAX);\n    result = { created: record, note: 'Draft saved. A person must approve it before it is sent. This gateway cannot send email.' };\n    break;\n  }\n}\nreturn [{ json: { op, kind: 'write', ok: !error, error, dry_run: input.dry_run, result } }];\n"
+      }
+    },
+    {
+      "id": "623b2d4f-4b9d-54e9-9c04-ac26dc13476f",
+      "name": "Reject",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        440
+      ],
+      "parameters": {
+        "jsCode": "// Invalid call: explain what is wrong so the agent can fix its next call.\nconst j = $input.first().json;\nreturn [{ json: { op: j.op, ok: false, error: j.errors.join(' '), result: null } }];\n"
+      }
+    },
+    {
+      "id": "97ca20eb-97bb-522e-8761-60bb6f66ff17",
+      "name": "Respond",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// One response shape for every tool. Each call is also an n8n execution,\n// so the execution list is the audit log (who called what, with which input).\nconst j = $input.first().json;\nconst text = j.ok\n  ? (typeof j.result === 'string' ? j.result : JSON.stringify(j.result, null, 2)) + (j.dry_run ? '\\n\\n(dry run: nothing was saved)' : '')\n  : `Error: ${j.error}`;\nreturn [{ json: { ok: j.ok, op: j.op, response: text } }];\n"
+      }
+    },
+    {
+      "id": "6a9cdeda-92f5-5f31-9d49-73c1e43111cb",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -60
+      ],
+      "parameters": {
+        "width": 620,
+        "height": 300,
+        "content": "## MCP gateway · body\nAll the logic lives here. The gateway workflow only exposes tools.\n\n1. **Validate input**: closed list of operations, required fields, formats, length limits.\n2. **Data source**: replace the demo node with your system. Credentials stay in n8n.\n3. **Read / write split**: reads return only the fields the agent needs. Writes support `dry_run` and never send anything outside: emails are drafts a person approves.\n4. **Respond**: one response shape. Every call is an n8n execution = audit log.\n\nNo generic tools (free SQL, free URL). No delete."
+      }
+    }
+  ],
+  "connections": {
+    "When a tool is called": {
+      "main": [
+        [
+          {
+            "node": "Validate input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate input": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Data source (demo)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data source (demo)": {
+      "main": [
+        [
+          {
+            "node": "Read or write?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read or write?": {
+      "main": [
+        [
+          {
+            "node": "Read tools",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Write tools (dry run, drafts only)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read tools": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write tools (dry run, drafts only)": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reject": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  }
+}

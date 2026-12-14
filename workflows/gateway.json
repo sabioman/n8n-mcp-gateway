@@ -1,0 +1,425 @@
+{
+  "name": "MCP gateway – door (tools exposed to agents)",
+  "nodes": [
+    {
+      "id": "c086f56a-e0b4-56f5-b34b-dfe8d714e34e",
+      "name": "MCP Server",
+      "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+      "typeVersion": 2,
+      "position": [
+        600,
+        0
+      ],
+      "webhookId": "975684a8-9052-5525-82f8-a68d0f26093c",
+      "parameters": {
+        "authentication": "bearerAuth",
+        "path": "demo-gateway-CHANGE-ME",
+        "instructions": "Demo company back office (fictional data). Read tools: find_customer, get_order, list_overdue_invoices. Write tools: create_task, draft_email. Writes accept dry_run. Emails are only drafts; a person approves them. There is no send and no delete."
+      }
+    },
+    {
+      "id": "cc3c1d18-f39f-5416-a4cf-c495740feefe",
+      "name": "find_customer",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        260
+      ],
+      "parameters": {
+        "description": "Find customers by name, ID, city or segment. Returns up to 5 matches with masked email.",
+        "workflowId": {
+          "__rl": true,
+          "value": "BODY_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "op": "find_customer",
+            "query": "={{ $fromAI('query', `Words to search, for example 'bakery' or 'C-002'.`, 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "op",
+              "displayName": "op",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "query",
+              "displayName": "query",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "16f706dc-712a-5d9c-a50d-45af99c1edd5",
+      "name": "get_order",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        200,
+        260
+      ],
+      "parameters": {
+        "description": "Get the status of one order by its ID.",
+        "workflowId": {
+          "__rl": true,
+          "value": "BODY_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "op": "get_order",
+            "order_id": "={{ $fromAI('order_id', `Order ID, for example O-1002.`, 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "op",
+              "displayName": "op",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "order_id",
+              "displayName": "order_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "ee14ac88-325a-54fe-bdd0-d8637b7461f8",
+      "name": "list_overdue_invoices",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        260
+      ],
+      "parameters": {
+        "description": "List open invoices that are past their due date, most overdue first.",
+        "workflowId": {
+          "__rl": true,
+          "value": "BODY_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "op": "list_overdue_invoices",
+            "min_days": "={{ $fromAI('min_days', `Only invoices overdue by more than this many days. 0 for all.`, 'number', 0) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "op",
+              "displayName": "op",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "min_days",
+              "displayName": "min_days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "0c3f3493-c965-567f-b2ea-7e8574eebdc9",
+      "name": "create_task",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        260
+      ],
+      "parameters": {
+        "description": "Create a follow-up task for the team. Use dry_run=true first to preview.",
+        "workflowId": {
+          "__rl": true,
+          "value": "BODY_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "op": "create_task",
+            "title": "={{ $fromAI('title', `Short title, verb + object.`, 'string') }}",
+            "details": "={{ $fromAI('details', `One or two lines of context.`, 'string', '') }}",
+            "dry_run": "={{ $fromAI('dry_run', `true to preview without saving.`, 'boolean', false) }}",
+            "agent": "={{ $fromAI('agent', `Your agent name.`, 'string', 'unknown-agent') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "op",
+              "displayName": "op",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "dry_run",
+              "displayName": "dry_run",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "boolean",
+              "removed": false
+            },
+            {
+              "id": "agent",
+              "displayName": "agent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "767e28a5-ba74-5e90-9f59-fa598a1ca2de",
+      "name": "draft_email",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        260
+      ],
+      "parameters": {
+        "description": "Save an email draft to a customer. It is NOT sent: a person approves it first.",
+        "workflowId": {
+          "__rl": true,
+          "value": "BODY_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "op": "draft_email",
+            "customer_id": "={{ $fromAI('customer_id', `Customer ID, for example C-002.`, 'string') }}",
+            "subject": "={{ $fromAI('subject', `Email subject.`, 'string') }}",
+            "body": "={{ $fromAI('body', `Email body, plain text.`, 'string') }}",
+            "dry_run": "={{ $fromAI('dry_run', `true to preview without saving.`, 'boolean', false) }}",
+            "agent": "={{ $fromAI('agent', `Your agent name.`, 'string', 'unknown-agent') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "op",
+              "displayName": "op",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "body",
+              "displayName": "body",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "dry_run",
+              "displayName": "dry_run",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "boolean",
+              "removed": false
+            },
+            {
+              "id": "agent",
+              "displayName": "agent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "c7084d24-edca-55d7-a230-76af15913c69",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ],
+      "parameters": {
+        "width": 560,
+        "height": 220,
+        "content": "## MCP gateway · door\nThe agent sees only these 5 tools. One tool = one action.\nEach tool calls the body workflow with a fixed `op` and the fields the model fills (`$fromAI`).\n\nAuth: Bearer token (bots, CLI) or n8n OAuth2 (claude.ai, Claude Code). Use a long random path.\nNo secrets here: the body reads the data with n8n credentials."
+      }
+    }
+  ],
+  "connections": {
+    "find_customer": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_order": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "list_overdue_invoices": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create_task": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "draft_email": {
+      "ai_tool": [
+        [
+          {
+            "node": "MCP Server",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  }
+}
